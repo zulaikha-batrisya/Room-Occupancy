@@ -1,0 +1,5 @@
+# Protect MQTT credentials
+src/secrets.h
+
+# PlatformIO build files
+.pio/

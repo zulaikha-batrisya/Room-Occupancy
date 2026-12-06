@@ -1,0 +1,38 @@
+
+{
+  "@context": "https://www.w3.org/2022/wot/td/v1.1",
+  "id": "urn:dev:room-occupancy-esp32",
+  "title": "ESP32 Room Occupancy Node",
+  "description": "An ESP32 room occupancy monitoring system using a PIR sensor and secure MQTT communication through EMQX Cloud.",
+
+  "securityDefinitions": {
+    "mqttAuthentication": {
+      "scheme": "other",
+      "descriptions": {
+        "en": "MQTT username and password authentication is required by the broker."
+      }
+    }
+  },
+  "security": ["mqttAuthentication"],
+
+  "events": {
+    "occupancyStatus": {
+      "title": "Room Occupancy Status",
+      "description": "Receives room occupancy updates from the PIR sensor.",
+      "data": {
+        "type": "string",
+        "enum": ["AVAILABLE", "AWAY"]
+      },
+      "forms": [
+        {
+          "href": "mqtts://l9f2f01a.ala.us-east-1.emqxsl.com:8883/room/occupancy/status",
+          "contentType": "text/plain",
+          "op": [
+            "subscribeevent",
+            "unsubscribeevent"
+          ]
+        }
+      ]
+    }
+  }
+}

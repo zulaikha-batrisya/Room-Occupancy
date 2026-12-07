@@ -1,0 +1,62 @@
+
+name: ESP32 PlatformIO Build
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install PlatformIO
+        run: pip install platformio
+
+      - name: Generate private credentials file
+        env:
+          MQTT_USERNAME: ${{ secrets.MQTT_USERNAME }}
+          MQTT_PASSWORD: ${{ secrets.MQTT_PASSWORD }}
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          content = (
+              "#pragma once\n"
+              '#define WIFI_SSID "Wokwi-GUEST"\n'
+              '#define WIFI_PASSWORD ""\n'
+              '#define MQTT_BROKER "l9f2f01a.ala.us-east-1.emqxsl.com"\n'
+              "#define MQTT_PORT 8883\n"
+              f"#define MQTT_USERNAME {json.dumps(os.environ['MQTT_USERNAME'])}\n"
+              f"#define MQTT_PASSWORD {json.dumps(os.environ['MQTT_PASSWORD'])}\n"
+          )
+
+          Path("src/secrets.h").write_text(content)
+          PY
+
+      - name: Build ESP32 firmware
+        run: pio run -e esp32dev
+
+      - name: Upload firmware
+        uses: actions/upload-artifact@v4
+        with:
+          name: esp32-firmware
+          path: |
+            .pio/build/esp32dev/firmware.bin
+            .pio/build/esp32dev/firmware.elf
+          if-no-files-found: error

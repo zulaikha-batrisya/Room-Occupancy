@@ -1,0 +1,55 @@
+{
+  "version": 1,
+  "author": "SmartDoorSign",
+  "editor": "wokwi",
+  "parts": [
+    { "type": "board-esp32-devkit-c-v4", "id": "esp", "top": 48, "left": -14.36, "attrs": {} },
+    { "type": "wokwi-pir-motion-sensor", "id": "pir1", "top": -53.6, "left": -36.18, "attrs": {} },
+    {
+      "type": "wokwi-led",
+      "id": "ledG",
+      "top": -13.2,
+      "left": -159.4,
+      "attrs": { "color": "limegreen" }
+    },
+    { "type": "wokwi-led", "id": "ledR", "top": 44.4, "left": 109.4, "attrs": { "color": "red" } },
+    {
+      "type": "wokwi-resistor",
+      "id": "r1",
+      "top": 157.55,
+      "left": -105.6,
+      "attrs": { "value": "220" }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "r2",
+      "top": 273.05,
+      "left": 27.4,
+      "rotate": 180,
+      "attrs": { "value": "220" }
+    },
+    {
+      "type": "wokwi-pushbutton",
+      "id": "btn1",
+      "top": 236.6,
+      "left": -211.2,
+      "attrs": { "color": "yellow" }
+    }
+  ],
+  "connections": [
+    [ "esp:TX", "$serialMonitor:RX", "", [] ],
+    [ "esp:RX", "$serialMonitor:TX", "", [] ],
+    [ "esp:26", "r1:2", "green", [] ],
+    [ "r1:1", "ledG:A", "red", [] ],
+    [ "esp:25", "r2:2", "black", [ "h-38.25", "v124.8" ] ],
+    [ "r2:1", "ledR:A", "red", [ "h48", "v-192" ] ],
+    [ "pir1:VCC", "esp:5V", "red", [ "v0", "h-38.4", "v211.2" ] ],
+    [ "pir1:GND", "esp:GND.1", "black", [ "v0", "h-0.26", "v9.6", "h-48", "v153.6" ] ],
+    [ "pir1:OUT", "esp:27", "green", [ "v19.2", "h-28.94", "v115.2" ] ],
+    [ "ledG:C", "esp:GND.1", "black", [ "v172.8", "h10" ] ],
+    [ "ledR:C", "esp:GND.3", "black", [ "v48", "h0.4" ] ],
+    [ "btn1:1.l", "esp:14", "blue", [] ],
+    [ "btn1:2.l", "esp:GND.1", "black", [] ]
+  ],
+  "dependencies": {}
+}

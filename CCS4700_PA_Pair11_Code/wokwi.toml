@@ -1,0 +1,5 @@
+[wokwi]
+version = 1
+firmware = 'firmware/firmware.bin'
+elf = 'firmware/firmware.elf'
+

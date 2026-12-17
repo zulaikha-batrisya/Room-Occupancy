@@ -1,102 +1,174 @@
-#define PIR_PIN   27
+#define PIR_PIN 27
 #define LED_GREEN 26
-#define LED_RED   25
-#define BTN_PIN   14
+#define LED_RED 25
+#define BTN_PIN 14
 
-enum { MODE_AUTO = 0, MODE_MAN_AVAIL = 1, MODE_MAN_AWAY = 2};
-
-const uint32_t AWAY_TIMEOUT_MS = 30000;
-const uint32_t WINDOW_MS       = 60000;
-
-enum {AWAY=0, AVAILABLE=1};
-
-struct Msg {
-  uint8_t state; //Away or available 
-  uint8_t mode;
-  uint16_t motionPerMin;
-  uint32_t ts;   // time in ms
-};
+enum { MODE_AUTO = 0, MODE_MAN_AVAIL = 1, MODE_MAN_AWAY = 2 };
+enum { AWAY = 0, AVAILABLE = 1 };
 
 QueueHandle_t q;
 
-void sendLatest(const Msg &m) {
-  if (xQueueSend(q, &m, 0) != pdTRUE) {   // penuh?
-    Msg old;
-    xQueueReceive(q, &old, 0);            // buang yang paling lama
-    xQueueSend(q, &m, 0);                 // letak yang baru
-  }
-}
-
+// Sensor Task
 void sensorTask(void *pvParameters) {
-  TickType_t lastWake = xTaskGetTickCount();
-  bool prev = false, haveMotion = false;
-  uint32_t lastMotionTime = 0, windowStart = millis();
-  uint16_t events = 0;
-  uint8_t mode = MODE_AUTO;                // baru
-  bool btnPrev = HIGH;                     // baru
-  uint8_t lastState = 255, lastMode = 255; // lastMode baru
 
-  for (;;) {
-    // 1. Baca PIR
-    bool now = digitalRead(PIR_PIN);
-    if (now && !prev) events++;
-    if (now) { lastMotionTime = millis(); haveMotion = true; }
-    prev = now;
+    uint8_t mode = MODE_AUTO;
 
-    // 2. Baca button (baru)
-    bool btn = digitalRead(BTN_PIN);
-    if (btnPrev == HIGH && btn == LOW) mode = (mode + 1) % 3;
-    btnPrev = btn;
+    bool lastMotion = false;
 
-    // 3. Tentukan status ikut mod (baru)
-    uint8_t state;
-    if (mode == MODE_MAN_AVAIL)      state = AVAILABLE;
-    else if (mode == MODE_MAN_AWAY)  state = AWAY;
-    else state = (haveMotion && millis() - lastMotionTime < AWAY_TIMEOUT_MS)
-                 ? AVAILABLE : AWAY;
+    // Button debounce
+    bool lastButtonReading = HIGH;
+    bool stableButtonState = HIGH;
 
-    digitalWrite(LED_GREEN, state == AVAILABLE);
-    digitalWrite(LED_RED,   state == AWAY);
+    unsigned long lastDebounceTime = 0;
+    const unsigned long debounceDelay = 50;
 
-    // 4. Hantar bila status ATAU mod berubah, atau setiap 1 minit
-    bool windowDone = millis() - windowStart >= WINDOW_MS;
-    if (state != lastState || mode != lastMode || windowDone) {
-      Msg m = { state, mode, events, millis() };
-      sendLatest(m);
-      lastState = state;
-      lastMode = mode;
-      if (windowDone) { events = 0; windowStart = millis(); }
+    Serial.println("Sensor task started.");
+    Serial.println("Mode: AUTO");
+
+    // Read initial PIR status
+    lastMotion = (digitalRead(PIR_PIN) == HIGH);
+
+    // Apply initial status
+    digitalWrite(LED_GREEN, lastMotion);
+    digitalWrite(LED_RED, !lastMotion);
+
+    // Send initial status to communication task
+    xQueueOverwrite(q, &lastMotion);
+
+    Serial.println(lastMotion ? "AVAILABLE" : "AWAY");
+
+    for (;;) {
+
+        // Read button
+        bool buttonReading = digitalRead(BTN_PIN);
+
+        if (buttonReading != lastButtonReading) {
+            lastDebounceTime = millis();
+        }
+
+        if ((millis() - lastDebounceTime) > debounceDelay) {
+
+            if (buttonReading != stableButtonState) {
+
+                stableButtonState = buttonReading;
+
+                // Button pressed
+                if (stableButtonState == LOW) {
+
+                    if (mode == MODE_AUTO) {
+
+                        // AUTO -> MANUAL AVAILABLE
+                        mode = MODE_MAN_AVAIL;
+                        lastMotion = true;
+
+                        Serial.println("Mode: MANUAL");
+                        Serial.println("Status: AVAILABLE");
+
+                    } 
+                    else if (mode == MODE_MAN_AVAIL) {
+
+                        // MANUAL AVAILABLE -> MANUAL AWAY
+                        mode = MODE_MAN_AWAY;
+                        lastMotion = false;
+
+                        Serial.println("Mode: MANUAL");
+                        Serial.println("Status: AWAY");
+
+                    } 
+                    else {
+
+                        // MANUAL AWAY -> AUTO
+                        mode = MODE_AUTO;
+                        lastMotion = (digitalRead(PIR_PIN) == HIGH);
+
+                        Serial.println("Mode: AUTO");
+
+                        Serial.println(
+                            lastMotion ? "Status: AVAILABLE"
+                                       : "Status: AWAY"
+                        );
+                    }
+
+                    // Update LEDs
+                    digitalWrite(LED_GREEN, lastMotion);
+                    digitalWrite(LED_RED, !lastMotion);
+
+                    // Send updated status
+                    xQueueOverwrite(q, &lastMotion);
+                }
+            }
+        }
+
+        lastButtonReading = buttonReading;
+
+        // Automatic sensor control
+        if (mode == MODE_AUTO) {
+
+            bool motion = (digitalRead(PIR_PIN) == HIGH);
+
+            if (motion != lastMotion) {
+
+                lastMotion = motion;
+
+                digitalWrite(LED_GREEN, motion);
+                digitalWrite(LED_RED, !motion);
+
+                Serial.println(
+                    motion ? "Sensor status: AVAILABLE"
+                           : "Sensor status: AWAY"
+                );
+
+                // Send updated status
+                xQueueOverwrite(q, &motion);
+            }
+        }
+
+        vTaskDelay(pdMS_TO_TICKS(50));
     }
-    vTaskDelayUntil(&lastWake, pdMS_TO_TICKS(100));
-  }
 }
 
+
+// Communication Task
 void commTask(void *pvParameters) {
-  Msg m;
-  for (;;) {
-    if (xQueueReceive(q, &m, portMAX_DELAY) == pdTRUE) {
-      const char* modeStr = (m.mode == MODE_AUTO) ? "AUTO"
-                          : (m.mode == MODE_MAN_AVAIL) ? "MANUAL_AVAILABLE"
-                          : "MANUAL_AWAY";
-      Serial.printf("{\"state\":\"%s\",\"mode\":\"%s\",\"motionPerMin\":%u,\"uptime_s\":%lu}\n",
-                    m.state == AVAILABLE ? "AVAILABLE" : "AWAY",
-                    modeStr, m.motionPerMin, m.ts / 1000);
+
+    bool motionStatus = false;
+
+    Serial.println("Communication task started.");
+
+    for (;;) {
+
+        if (xQueueReceive(q, &motionStatus, pdMS_TO_TICKS(100)) == pdTRUE) {
+
+            Serial.println(
+                motionStatus ? "AVAILABLE" : "AWAY"
+            );
+        }
     }
-  }
 }
 
-void setup() {
-  Serial.begin(115200);
-  pinMode(PIR_PIN, INPUT);
-  pinMode(LED_GREEN, OUTPUT);
-  pinMode(LED_RED, OUTPUT);
-  pinMode(BTN_PIN, INPUT_PULLUP);
 
-  q=xQueueCreate (5, sizeof(Msg));
-  xTaskCreate(sensorTask, "sensor", 4096, NULL, 2, NULL);
-  xTaskCreate(commTask, "comm", 4096, NULL, 1 , NULL);
+// Setup
+void setup() {
+
+    Serial.begin(115200);
+
+    pinMode(PIR_PIN, INPUT);
+    pinMode(LED_GREEN, OUTPUT);
+    pinMode(LED_RED, OUTPUT);
+    pinMode(BTN_PIN, INPUT_PULLUP);
+
+    q = xQueueCreate(1, sizeof(bool));
+
+    if (q == NULL) {
+        Serial.println("Queue creation failed!");
+        return;
+    }
+
+    xTaskCreate(sensorTask, "sensor", 4096, NULL, 2, NULL);
+
+    xTaskCreate(commTask, "comm", 4096, NULL, 1, NULL);
 }
 
 void loop() {
-  vTaskDelete(NULL);
+    vTaskDelete(NULL);
 }
